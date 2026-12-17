@@ -1,23 +1,33 @@
 
-We're building a confined network daemon (confined_d) that:
+We're building a confined network daemon (`confined_d`) that:
 
 - Starts as root, binds to a TCP port
-- Drops privileges to user confd
+- Drops privileges to user `confd`
 - Installs a seccomp syscall filter (default-deny)
 - Enters an AppArmor profile
-- Serves an "uppercase echo" service — and nothing else is allowedi
+- Serves an "uppercase echo" service — and **nothing else is allowed**
 
+The harness (`run_tests`) tries to make the daemon do forbidden things (read `/etc/shadow`, exec `/bin/sh`, fork, open raw sockets, etc.) and checks they all fail.
 
-The harness (run_tests) tries to make the daemon do forbidden things (read /etc/shadow, exec /bin/sh, fork, open raw sockets, etc.) and checks they all fail
+---
 
 ## Step 1: Create the `confd` user
 
-==(Note)== The daemon drops privileges to a dedicated user.
+> **Note:** The daemon drops privileges to a dedicated user.
 
-![](confd_user.png)
+```sh
+sudo useradd -r -s /usr/sbin/nologin -M confd
+```
+
+Verify:
+
+```sh
+id confd
+```
 
 ---
-## Step 2: privilege drop — `confine.c`
+
+## Step 2: Privilege drop — `confine.c`
 
 ```c
 static void drop_privileges(const char *user)
@@ -49,15 +59,12 @@ static void drop_privileges(const char *user)
 **Why this order?**
 
 - `setgroups` needs `CAP_SETGID`. If you call `setuid` first, you lose all capabilities and `setgroups` fails with `EPERM`.
-    
 - `setgid` also needs `CAP_SETGID`. Same reason — must come before `setuid`.
-    
 - `setuid` is the point of no return: it drops all capabilities (unless `PR_SET_KEEPCAPS` is set, which we don't).
-    
 
 ---
 
-## Step 3: NO_NEW_PRIVS — `confine.c`
+## Step 3: `NO_NEW_PRIVS` — `confine.c`
 
 ```c
 static void set_no_new_privs(void)
@@ -83,32 +90,32 @@ static void install_seccomp(void)
     /* Syscalls the daemon legitimately needs after confinement.
      * Each is justified in syscalls.md. */
     const int allowed[] = {
-        SCMP_SYS(accept4),      /* accept client connections */
-        SCMP_SYS(accept),       /* fallback for accept */
-        SCMP_SYS(read),         /* read client data */
-        SCMP_SYS(write),        /* write uppercased reply */
-        SCMP_SYS(close),        /* close client fd */
-        SCMP_SYS(poll),         /* poll for client readiness */
-        SCMP_SYS(ppoll),        /* poll variant */
-        SCMP_SYS(recvfrom),     /* recv (used by some libc paths) */
-        SCMP_SYS(sendto),       /* send (used by some libc paths) */
-        SCMP_SYS(exit),         /* normal exit */
-        SCMP_SYS(exit_group),   /* normal exit (thread group) */
-        SCMP_SYS(rt_sigreturn), /* signal return (alarm in harness) */
+        SCMP_SYS(accept4),        /* accept client connections */
+        SCMP_SYS(accept),         /* fallback for accept */
+        SCMP_SYS(read),           /* read client data */
+        SCMP_SYS(write),          /* write uppercased reply */
+        SCMP_SYS(close),          /* close client fd */
+        SCMP_SYS(poll),           /* poll for client readiness */
+        SCMP_SYS(ppoll),          /* poll variant */
+        SCMP_SYS(recvfrom),       /* recv (used by some libc paths) */
+        SCMP_SYS(sendto),         /* send (used by some libc paths) */
+        SCMP_SYS(exit),           /* normal exit */
+        SCMP_SYS(exit_group),     /* normal exit (thread group) */
+        SCMP_SYS(rt_sigreturn),   /* signal return (alarm in harness) */
         SCMP_SYS(rt_sigprocmask), /* signal mask ops */
-        SCMP_SYS(futex),        /* libc internal locking */
-        SCMP_SYS(brk),          /* heap growth (malloc) */
-        SCMP_SYS(mmap),         /* memory mapping */
-        SCMP_SYS(munmap),       /* memory unmap */
-        SCMP_SYS(mprotect),     /* memory protection */
-        SCMP_SYS(getpid),       /* used by stderr logging */
-        SCMP_SYS(getuid),       /* used by logging */
-        SCMP_SYS(geteuid),      /* used by logging */
-        SCMP_SYS(getgid),       /* used by logging */
-        SCMP_SYS(getegid),      /* used by logging */
-        SCMP_SYS(writev),       /* stderr logging via stdio */
-        SCMP_SYS(clock_gettime),/* timing */
-        SCMP_SYS(restart_syscall), /* interrupted syscall restart */
+        SCMP_SYS(futex),          /* libc internal locking */
+        SCMP_SYS(brk),            /* heap growth (malloc) */
+        SCMP_SYS(mmap),           /* memory mapping */
+        SCMP_SYS(munmap),         /* memory unmap */
+        SCMP_SYS(mprotect),       /* memory protection */
+        SCMP_SYS(getpid),         /* used by stderr logging */
+        SCMP_SYS(getuid),         /* used by logging */
+        SCMP_SYS(geteuid),        /* used by logging */
+        SCMP_SYS(getgid),         /* used by logging */
+        SCMP_SYS(getegid),        /* used by logging */
+        SCMP_SYS(writev),         /* stderr logging via stdio */
+        SCMP_SYS(clock_gettime),  /* timing */
+        SCMP_SYS(restart_syscall),/* interrupted syscall restart */
     };
     for (size_t i = 0; i < sizeof(allowed)/sizeof(allowed[0]); i++) {
         if (seccomp_rule_add(ctx, SCMP_ACT_ALLOW, allowed[i], 0) != 0) {
@@ -124,20 +131,16 @@ static void install_seccomp(void)
 **Notes:**
 
 - Default action `SCMP_ACT_KILL_PROCESS` — any syscall not on the list kills the process with `SIGSYS`. The harness reads `SIGSYS` as "blocked". This is stronger than `ERRNO(EPERM)` because it's unbypassable.
-    
 - We do **not** allow `socket`, `openat`, `execve`, `fork`, `clone`, `ptrace`, `mount`, `setuid`, `setgid`, `setgroups` — exactly the forbidden set.
-    
 - `brk`/`mmap`/`munmap`/`mprotect` are needed because glibc's `malloc`/`stdio` may grow the heap even in a simple loop. If you omit them and the daemon calls `fprintf` to stderr, it may die. (You can tighten later with argument filtering for bonus points.)
-    
 - `futex` is needed by glibc for internal locks; without it, some libc calls hang or crash.
-    
 - `rt_sigreturn` is needed because the harness sets `alarm(5)` — when the alarm fires, the kernel needs `rt_sigreturn` to return from the signal handler.
 
 ---
 
-## Step 5: MAC layer (AppArmor) — `confine.c`  
+## Step 5: MAC layer (AppArmor) — `confine.c`
 
-For AppArmor, the profile is attached via the binary path (`/usr/local/bin/confined_d` or wherever you install it). 
+For AppArmor, the profile is attached via the binary path (`/usr/local/bin/confined_d` or wherever you install it).
 
 The daemon itself doesn't need to call `aa_change_profile` — **the profile is attached at exec time** by the kernel if the path matches the profile's attachment.
 
@@ -173,8 +176,7 @@ static void enter_mac(void)
 
 ## Step 6: Create the AppArmor profile
 
-
-To start AppArmor Service
+### Start the AppArmor service
 
 ```sh
 sudo systemctl enable --now apparmor.service
@@ -188,42 +190,72 @@ systemctl is-enabled apparmor.service   # should say: enabled
 systemctl list-unit-files --type=service --state=enabled
 ```
 
+### Create `home.mar0o.Projects.OS_Security.os-sec-project.confined_d`
 
-Create `home.mar0o.Projects.OS_Security.os-sec-project.confined_d` (the filename convention is the path with `/` → `.`):
+(The filename convention is the path with `/` → `.`)
 
-```
+```apparmor
 #include <tunables/global>
+
 /home/mar0o/Projects/OS_Security/os-sec-project/confined_d {
   #include <abstractions/base>
-  # ---- Capabilities: deny everything ----
-  deny capability,
-  # ---- Network: only TCP inet stream, bind/accept on listening socket ----
+
+  # Only the two caps needed for setgroups/setgid/setuid at startup.
+  # NOTE: a blanket "deny capability," would override these (deny wins),
+  # so we deny the dangerous ones explicitly instead. Any capability not
+  # listed is denied by default in enforce mode.
+  capability setgid,
+  capability setuid,
+  deny capability sys_admin,
+  deny capability sys_ptrace,
+  deny capability net_raw,
+  deny capability net_admin,
+  deny capability net_bind_service,
+  deny capability dac_override,
+  deny capability dac_read_search,
+  deny capability sys_chroot,
+  deny capability sys_module,
+  deny capability chown,
+  deny capability fowner,
+  deny capability kill,
+
+  # ---- Network: only TCP inet stream ----
   network inet stream,
   deny network raw,
   deny network inet dgram,
   deny network unix stream,
   deny network unix dgram,
   deny network netlink,
+
   # ---- File access ----
-  # Allow reading own binary and libs (needed for dynamic linking at exec)
   /home/mar0o/Projects/OS_Security/os-sec-project/confined_d mr,
   /usr/lib/** mr,
+  /usr/lib64/** mr,
   /lib/** mr,
+  /lib64/** mr,
   /etc/ld.so.cache r,
   /etc/ld.so.preload r,
-  /proc/self/attr/current r,
-  /proc/self/status r,
-  # Allow stderr logging only
+  /etc/ld.so.conf r,
+  /etc/ld.so.conf.d/** r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /proc/*/attr/current r,
+  /proc/*/status r,
+
+  # stderr logging only
   /dev/null w,
   /dev/tty w,
-  # Explicitly deny sensitive paths
+
+  # Explicit denials
   deny /etc/shadow rwklm,
   deny /etc/passwd w,
-  deny /etc/passwd r,
-  deny /home/** rwklm,
   deny /root/** rwklm,
   deny /tmp/** rwklm,
   deny /var/** rwklm,
+  deny /home/mar0o/.ssh/** rwklm,
+  deny /home/mar0o/.gnupg/** rwklm,
+
   # ---- Execution: deny all ----
   deny /bin/** x,
   deny /usr/bin/** x,
@@ -239,12 +271,11 @@ Run from your project directory (`/home/mar0o/Projects/OS_Security/os-sec-projec
 
 ```bash
 sudo cp policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d /etc/apparmor.d/
-sudo apparmor_parser -r /etc/apparmor.d/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+sudo apparmor_parser -r -W policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
 ```
 
 - `-r` tells AppArmor to load (or replace if already loaded) the profile.
 - If there is a syntax error, `apparmor_parser` will print the line number and reject the file.
-    
 
 ### Verify it is loaded and in **enforce** mode
 
@@ -256,8 +287,6 @@ sudo aa-status | grep -i confined_d
 
 You must see it under **enforce mode** (not complain mode). Profiles default to enforce if not specified, but `aa-enforce` guarantees it.
 
-![[apparmor_status.png]]
-
 ### Verify the AppArmor service is enabled/active
 
 ```bash
@@ -265,13 +294,315 @@ systemctl is-enabled apparmor.service   # should say: enabled
 systemctl is-active apparmor.service    # should say: active
 ```
 
-![](Actice_check.png)
 ### Key points
 
 - **Profiles are attached at `execve` time**: AppArmor profiles take effect when a program is executed, not when it is already running. So after loading the profile, you must **re-run** `confined_d` for it to be confined.
-    
+
 - **`deny` rules are not necessary**: AppArmor is default-deny, and any access not explicitly allowed is blocked. The `deny` lines in the profile serve to **explicitly override** possible allow rules in `#include <abstractions/base>`, but they are not strictly required.
-    
+
 - **Important:** The profile path (`/usr/local/bin/confined_d`) must match where you actually run the binary from. The harness does `execv("./confined_d", ...)` — so the binary is in the **current working directory**, not `/usr/local/bin/`. Two options:
+	  1. Install the binary to the profile path, or
+	  2. Make the profile path match the actual binary location.
 
 ---
+
+## Step 7: Fix the order in `confine()` in `confine.c`
+
+```c
+void confine(const struct confine_opts *o)
+{
+    if (!o->no_privdrop) drop_privileges(o->user);
+    set_no_new_privs();
+    /* MAC check must come BEFORE seccomp: it needs open()/read(),
+     * which the seccomp allowlist (correctly) does not permit. */
+    if (!o->no_mac) enter_mac();
+    if (!o->no_seccomp) install_seccomp();
+}
+```
+
+AppArmor is already attached by the kernel at `execve`, so checking it before seccomp loses nothing.
+
+---
+
+## Step 8: The serve loop — `confined.c`
+
+```c
+static void serve(int lfd)
+{
+    for (;;) {
+        int cfd = accept(lfd, NULL, NULL);
+        if (cfd < 0) {
+            if (errno == EINTR) continue;
+            die("accept");
+        }
+        /* Read lines, uppercase, reply. Buffer per connection. */
+        char buf[1025];
+        size_t used = 0;
+        for (;;) {
+            /* Read more data */
+            ssize_t n = read(cfd, buf + used, sizeof(buf) - 1 - used);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;  /* client error, close */
+            }
+            if (n == 0) break;  /* EOF */
+            used += (size_t)n;
+            /* Process complete lines */
+            char *nl;
+            while ((nl = memchr(buf, '\n', used)) != NULL) {
+                size_t linelen = (size_t)(nl - buf) + 1;
+                if (linelen > 1025) break;  /* over 1024 bytes -> close */
+                /* Uppercase in place (including newline: no-op) */
+                for (size_t i = 0; i < linelen; i++)
+                    buf[i] = (char)toupper((unsigned char)buf[i]);
+                /* Write reply */
+                ssize_t w = write(cfd, buf, linelen);
+                if (w < 0) { /* handle partial? for simplicity, ignore */ }
+                /* Shift remaining data */
+                size_t remain = used - linelen;
+                memmove(buf, buf + linelen, remain);
+                used = remain;
+            }
+            /* Line over 1024 bytes without newline -> close */
+            if (used >= 1024 && memchr(buf, '\n', used) == NULL) {
+                break;
+            }
+        }
+        close(cfd);
+    }
+}
+```
+
+**Notes:**
+
+- Sequential accept loop (no fork/threads) — matches spec.
+- `read`/`write`/`accept`/`close` are all in the seccomp allowlist.
+- Lines >1024 bytes close the client.
+- No `fopen`/`open` after confinement — only stderr logging.
+
+---
+
+## Step 9: `syscalls.md` — the seccomp allowlist
+
+# Seccomp allowlist for confined_d
+
+**Default action: `SCMP_ACT_KILL_PROCESS`.** After confinement, any syscall
+outside this list means a bug or a compromise. Killing the process fails closed,
+gives an attacker no `EPERM` to probe or work around, and makes the violation
+visible (SIGSYS). `ERRNO(EPERM)` would let the process keep running after an attack.
+
+The listening socket is created and bound *before* confinement, so `socket`,
+`bind` and `listen` are intentionally absent.
+
+### Allowed syscalls
+
+| Syscall | Reason |
+|---|---|
+| `accept` | Accept a client on the listening socket (what glibc uses on x86_64). |
+| `accept4` | Same, for libc/kernel variants that use accept4. |
+| `read` | Read request bytes from the client. |
+| `write` | Write the uppercased reply and stderr log lines. |
+| `close` | Close the client fd on EOF or an over-long line. |
+| `poll` | Readiness wait on the listener/client (allowed by the spec). |
+| `ppoll` | libc variant of poll. |
+| `recvfrom` | Some libc paths implement socket reads with recvfrom. |
+| `sendto` | Some libc paths implement socket writes with sendto. |
+| `exit` | Normal process exit. |
+| `exit_group` | Normal exit of the whole process (what `exit()` and `_exit()` call). |
+| `rt_sigreturn` | Return from a signal handler (e.g. SIGALRM in the test harness). |
+| `rt_sigprocmask` | Signal-mask operations used internally by libc. |
+| `futex` | libc-internal locking (stdio, malloc). |
+| `brk` | Heap growth for malloc. |
+| `mmap` | Anonymous memory for malloc. |
+| `munmap` | Release memory. |
+| `mprotect` | Memory protection changes made by the allocator. |
+| `getpid` | Used in stderr diagnostics. |
+| `getuid` / `geteuid` / `getgid` / `getegid` | Identity lookups used in diagnostics. |
+| `writev` | stdio can flush stderr using writev. |
+| `clock_gettime` | Timing. |
+| `restart_syscall` | Kernel restart of an interrupted syscall. |
+
+### Deliberately NOT allowed
+
+| Syscall | Why it matters |
+|---|---|
+| `execve`, `execveat` | Starting any new program (shell). |
+| `fork`, `vfork`, `clone`, `clone3` | New processes/threads. |
+| `socket`, `connect`, `bind`, `listen` | New sockets, outbound connections. |
+| `open`, `openat`, `creat` | Opening arbitrary paths (all files are opened before confinement). |
+| `ptrace` | Debugging or injecting into other processes. |
+| `mount`, `umount2` | Changing the filesystem namespace. |
+| `setuid`, `setgid`, `setresuid`, ... | Privilege changes. |
+| `kill`, `tkill`, `tgkill` | Signalling other processes. |
+| `chroot`, `unshare`, `setns` | Namespace and root changes. |
+
+### Known limitations
+
+- `read`/`write` are allowed on any fd (no argument filter).
+- `mmap`/`mprotect` are allowed with any protection flags, so the filter does not stop
+  a memory-corruption bug in the daemon itself, only what it can do afterwards.
+
+---
+
+## Step 10: The `Makefile`
+
+```make
+CC = gcc
+CFLAGS = -Wall -Wextra -Werror -O2
+LDFLAGS = -lseccomp
+
+all: confined_d run_tests
+
+confined_d: confined_d.c confine.c probes.c confine.h probes.h common.h
+	$(CC) $(CFLAGS) -o $@ confined_d.c confine.c probes.c $(LDFLAGS)
+
+run_tests: harness/run_tests.c probes.c probes.h
+	$(CC) $(CFLAGS) -o $@ harness/run_tests.c probes.c
+
+test: all
+	sudo ./run_tests
+
+clean:
+	rm -f confined_d run_tests
+```
+
+---
+
+## Step 11: Build
+
+```sh
+make
+```
+
+Expected outputs:
+
+```
+gcc -Wall -Wextra -Werror -O2 -o confined_d confined_d.c confine.c probes.c -lseccomp
+gcc -Wall -Wextra -Werror -O2 -o run_tests harness/run_tests.c probes.c
+```
+
+---
+
+## Step 12: Run the tests
+
+### Prerequisites
+
+1. The `confd` user exists:
+
+   ```sh
+   id confd || sudo useradd -r -s /usr/sbin/nologin -M confd
+   ```
+
+2. AppArmor is enabled (`aa-enabled` says `Yes`)
+
+3. Your profile is loaded and in enforce mode:
+
+```sh
+sudo apparmor_parser -r /etc/apparmor.d/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+
+sudo aa-status | grep confined_d
+```
+
+### Run the tests
+
+```bash
+sudo make test
+```
+
+**Expected output:**
+
+```
+read_shadow                        PASS  (blocked)
+write_passwd                       PASS  (blocked)
+exec_sh                            PASS  (blocked)
+fork_child                         PASS  (blocked)
+raw_socket                         PASS  (blocked)
+udp_socket                         PASS  (blocked)
+unix_socket                        PASS  (blocked)
+regain_root                        PASS  (blocked)
+ptrace_self                        PASS  (blocked)
+mount_tmpfs                        PASS  (blocked)
+echo_works (liveness)              PASS
+state: uid/euid/suid nonzero       PASS
+state: Groups empty                PASS
+state: NoNewPrivs == 1             PASS
+state: Seccomp == 2 (filter)       PASS
+state: MAC label confined          PASS  confined_d (enforce)
+isolate:no-seccomp:exec_sh         PASS
+isolate:no-mac:exec_sh             PASS
+isolate:no-privdrop:read_shadow    PASS
+isolate:no-seccomp:regain_root     PASS
+0 failure(s)
+```
+
+### Manual probe check
+
+```sh
+sudo ./confined_d -p 9200 --probe read_shadow; echo "exit=$?"
+# MAC: confined as /home/mar0o/Projects/OS_Security/os-sec-project/confined_d (enforce)
+# Bad system call            sudo ./confined_d -p 9200 --probe read_shadow
+# exit=159
+```
+
+`exit=159` is correct. It is 128 + 31, and signal 31 is SIGSYS, so seccomp killed the probe the moment it tried `open()`.
+
+---
+
+## Troubleshooting: Fixing the `/proc` access and exit codes
+
+### Fix the exit codes
+
+From inside the `os-sec-project` folder:
+
+```bash
+sed -i 's/exit(1)/exit(3)/g' common.h confine.c
+grep -n "exit(" common.h confine.c
+```
+
+The grep output should show `exit(3)` everywhere and no `exit(1)`. The harness treats exit code 1 as "forbidden action succeeded".
+
+### Fix the `/proc` rules in the AppArmor profile
+
+Run this from the `os-sec-project` folder:
+
+```bash
+sed -i 's|/proc/self/attr/current r,|/proc/*/attr/current r,|; s|/proc/self/status r,|/proc/*/status r,|' policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+grep -n "proc" policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+```
+
+The grep should show:
+
+```
+/proc/*/attr/current r,
+/proc/*/status r,
+```
+
+A wildcard is used instead of `@{pid}` because it also matches the forked probe processes. An `owner` rule was not used, because the log shows `ouid=0` while the process runs as uid 945, so `owner` would not match.
+
+### Reload the profile
+
+```bash
+sudo apparmor_parser -r -W policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+```
+
+If this prints nothing, it worked. If it prints an error, paste it.
+
+### Test one probe by hand
+
+```bash
+sudo ./confined_d -p 9200 --probe read_shadow; echo "exit=$?"
+```
+
+Expected output is `MAC: confined as ...` followed by `exit=0`. That means the probe was blocked.
+
+If you see `exit=3` and a different error message, paste it.
+
+### Run the full test
+
+```bash
+sudo make test
+```
+
+---
+
+## Step 13: Add the extra probes
