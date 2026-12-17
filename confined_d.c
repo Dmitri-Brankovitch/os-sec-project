@@ -7,6 +7,7 @@
 #include "common.h"
 #include "confine.h"
 #include "probes.h"
+#include "tests/extra_probes.h"
 #include <ctype.h>
 
 static int make_listener(int port)
@@ -100,6 +101,7 @@ int main(int argc, char **argv)
 
     if (probe) {
         probe_result r = run_probe(probe);
+        if (r == PROBE_ERROR) r = run_extra_probe(probe);
         fflush(stderr);
         _exit((int)r);               /* SIGSYS death is read as BLOCKED by the harness */
     }

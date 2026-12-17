@@ -1,12 +1,12 @@
 #include <tunables/global>
 
-/home/mar0o/Projects/OS_Security/os-sec-project/confined_d {
+/usr/local/bin/confined_d {
   #include <abstractions/base>
 
-  # Only the two caps needed for setgroups/setgid/setuid at startup.
-  # NOTE: a blanket "deny capability," would override these (deny wins),
-  # so we deny the dangerous ones explicitly instead. Any capability not
-  # listed is denied by default in enforce mode.
+  # The profile attaches at execve(), while the daemon is still root, so setgid/setuid
+  # must be allowed for drop_privileges(). A blanket "deny capability," would override
+  # them (deny always wins in AppArmor), so the dangerous capabilities are denied one by
+  # one; any capability not listed here is denied by default in enforce mode.
   capability setgid,
   capability setuid,
   deny capability sys_admin,
@@ -22,7 +22,7 @@
   deny capability fowner,
   deny capability kill,
 
-  # ---- Network: only TCP inet stream ----
+  # ---- Network: TCP only ----
   network inet stream,
   deny network raw,
   deny network inet dgram,
@@ -31,7 +31,7 @@
   deny network netlink,
 
   # ---- File access ----
-  /home/mar0o/Projects/OS_Security/os-sec-project/confined_d mr,
+  /usr/local/bin/confined_d mr,
   /usr/lib/** mr,
   /usr/lib64/** mr,
   /lib/** mr,
@@ -50,14 +50,13 @@
   /dev/null w,
   /dev/tty w,
 
-  # Explicit denials
+  # ---- Explicit denials ----
   deny /etc/shadow rwklm,
   deny /etc/passwd w,
   deny /root/** rwklm,
+  deny /home/** rwklm,
   deny /tmp/** rwklm,
   deny /var/** rwklm,
-  deny /home/mar0o/.ssh/** rwklm,
-  deny /home/mar0o/.gnupg/** rwklm,
 
   # ---- Execution: deny all ----
   deny /bin/** x,
