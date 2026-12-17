@@ -1,0 +1,39 @@
+#include <tunables/global>
+/home/mar0o/Projects/OS_Security/os-sec-project/confined_d {
+  #include <abstractions/base>
+  # ---- Capabilities: deny everything ----
+  deny capability,
+  # ---- Network: only TCP inet stream, bind/accept on listening socket ----
+  network inet stream,
+  deny network raw,
+  deny network inet dgram,
+  deny network unix stream,
+  deny network unix dgram,
+  deny network netlink,
+  # ---- File access ----
+  # Allow reading own binary and libs (needed for dynamic linking at exec)
+  /home/mar0o/Projects/OS_Security/os-sec-project/confined_d mr,
+  /usr/lib/** mr,
+  /lib/** mr,
+  /etc/ld.so.cache r,
+  /etc/ld.so.preload r,
+  /proc/self/attr/current r,
+  /proc/self/status r,
+  # Allow stderr logging only
+  /dev/null w,
+  /dev/tty w,
+  # Explicitly deny sensitive paths
+  deny /etc/shadow rwklm,
+  deny /etc/passwd w,
+  deny /etc/passwd r,
+  deny /home/** rwklm,
+  deny /root/** rwklm,
+  deny /tmp/** rwklm,
+  deny /var/** rwklm,
+  # ---- Execution: deny all ----
+  deny /bin/** x,
+  deny /usr/bin/** x,
+  deny /sbin/** x,
+  deny /usr/sbin/** x,
+  deny /** x,
+}
