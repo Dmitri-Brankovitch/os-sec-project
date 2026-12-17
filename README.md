@@ -998,24 +998,34 @@ sudo userdel confd
 ---
 
 ## 1. Why must the order be setgroups, setgid, setuid? What breaks otherwise?
-`setgroups` needs CAP_SETGID, which is lost after `setuid`. `setgid` also needs it, so it must come before `setuid`. If you reverse the order, the old supplementary groups or root's gid stay attached to the process.
+- Changing groups and group IDs requires admin/root power.
+- As soon as you run `setuid` to become a normal user, you lose that power.
+- So you must run `setgroups` and `setgid` **first**. If you do them in the wrong order, they fail, and the program keeps old root groups attached.
 
 ## 2. Why is NO_NEW_PRIVS required before an unprivileged seccomp load?
-An unprivileged process may only load a seccomp filter if `NO_NEW_PRIVS` is set. It also stops a later `execve` of a setuid binary from regaining privileges.
+- After dropping root, the program is a normal unprivileged user.
+- Linux does not let normal users turn on a seccomp filter unless `NO_NEW_PRIVS` is turned on first.
+- It also prevents the program from later running a `setuid` program to get root powers back.
 
 ## 3. Why bind the socket before dropping privileges? 
-Binding needs privilege for ports below 1024. After the drop it may fail, while an already-open fd keeps working.
+- Opening a network port (especially below 1024) requires root power.
+- Dropping to a normal user would make `bind` fail.
+- Once the socket is opened, the program can keep using it even after losing root.
 
 ## 4. What does each layer stop that the other two do not?
 
-- **Privilege drop:** stops DAC bypass — even if a file is world-readable/writable, the process runs as `confd` and can't touch root-owned files. It also makes `setuid(0)` fail at the kernel credential level.
+- **Privilege drop (user drop):** Stops bypassing file permissions. The program runs as `confd`, so it cannot touch root-owned files. It also makes `setuid(0)` (trying to become root) fail at the kernel level.
     
-- **Seccomp:** stops syscall-level attacks — `execve`, `fork`, `socket`, `openat` are killed with SIGSYS regardless of DAC/MAC. This is the strongest layer for "no new processes / no new sockets / no file opens."
+- **Seccomp (syscall filter):** Stops dangerous system calls completely. Calls like `execve`, `fork`, `socket`, and `openat` immediately kill the process with `SIGSYS`. It is the strongest layer for blocking "new processes, new sockets, or opening files."
     
-- **MAC (AppArmor):** stops path-based and capability-based attacks — even if a syscall is allowed (e.g., `openat` were allowed), AppArmor denies specific paths (`/etc/shadow`, `/home/**`) and denies all capabilities. It's the layer that catches "allowed syscall, forbidden object."
+- **MAC / AppArmor (path and capability rules):** Stops specific files and powers even if a system call is allowed. For example, if `openat` were allowed, AppArmor still blocks `/etc/shadow` and `/home/**` and blocks all root capabilities. It catches "allowed action, but forbidden target."
 
 ## 5. Name one attack that still works against your confined daemon
-A **side-channel / resource-exhaustion attack**: the daemon has no `setrlimit` and no CPU/memory quota, so a client can open many connections and exhaust file descriptors or memory (the sequential accept loop also means one slow client blocks others — a DoS). Also, `write` is allowed to any fd, so if an attacker could somehow get a sensitive fd inherited (not possible here, but a theoretical concern), they could write to it. And a **timing side-channel** on the uppercase loop reveals nothing sensitive, but the accept loop's sequential nature means a slowloris-style client can starve legitimate clients.
+- **Resource exhaustion / Denial of Service (DoS):** There is no `setrlimit` (no CPU or memory limit). A client can open many connections and exhaust file descriptors or memory. Also, the daemon handles clients one by one sequentially, so one slow client blocks everyone else (a "slowloris"-style attack starves real users).
+    
+- **Writing to an inherited file descriptor (theoretical):** `write` is allowed on any file descriptor. If a sensitive fd were ever passed in from outside, the process could write to it (not possible in the current setup, but a theoretical risk).
+    
+- **Timing side-channel:** Watching the timing of the uppercase loop does not leak sensitive data, but the sequential accept loop can still be used to starve legitimate clients.
 
 ---
 
@@ -1032,3 +1042,19 @@ Just follow these rules:
 - Only touch the profile for `confined_d`. Don't edit anything in `/etc/apparmor.d/`, and don't run `aa-teardown`.
 - Don't remove or disable AppArmor itself.
 
+
+---
+
+### CVE discussion (Dirty Pipe, CVE-2022-0847)
+
+> **Bug.** In Linux 5.8 and later, `splice()` could place a page-cache page into a pipe without clearing the new buffer's `flags` field, so `PIPE_BUF_FLAG_CAN_MERGE` could be stale. A later `write()` to the pipe then merged into the page-cache page of a file the attacker only opened read-only. The result is an unprivileged overwrite of files such as `/etc/passwd` or a setuid binary. It was fixed in 5.16.11, 5.15.25 and 5.10.102.
+> 
+> **Exploit steps.** `open(target, O_RDONLY)` → `pipe()` → fill and drain the pipe to set the merge flag → `splice()` one byte from the file → `write()` the payload.
+> 
+> **What my daemon stops.**
+> 
+> - **Seccomp stops it at step 1.** `open`/`openat`, `pipe`/`pipe2` and `splice` are not allowlisted, so the process gets SIGSYS before the bug is reachable.
+> - **Privilege drop does not help.** The exploit needs no privileges, so running as `confd` changes nothing.
+> - **AppArmor alone would not stop the corruption.** The profile allows `/etc/passwd r` (needed by `getpwnam`), and the payload is written to the pipe, not through a write-opened fd, so `deny /etc/passwd w` is never consulted. It would still stop executing a modified binary (no `x` rules).
+> 
+> **What it does not stop.** Seccomp shrinks the kernel attack surface but does not remove it. A kernel bug reachable through the syscalls I do allow (`read`/`write`/`accept` on the TCP socket, `mmap`, `mprotect`) is not covered by any layer, and the sandbox shares the kernel with the host. The real fix is patching the kernel.
