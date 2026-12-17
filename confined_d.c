@@ -7,6 +7,7 @@
 #include "common.h"
 #include "confine.h"
 #include "probes.h"
+#include <ctype.h>
 
 static int make_listener(int port)
 {
@@ -24,11 +25,47 @@ static int make_listener(int port)
 
 static void serve(int lfd)
 {
-    /* TODO(student): accept loop (sequential or poll).
-     * For each line, reply with it uppercased. Close the client on EOF or
-     * on a line over 1024 bytes. No fork/threads. Log to stderr only. */
-    (void)lfd;
-    for (;;) pause();
+    for (;;) {
+        int cfd = accept(lfd, NULL, NULL);
+        if (cfd < 0) {
+            if (errno == EINTR) continue;
+            die("accept");
+        }
+        /* Read lines, uppercase, reply. Buffer per connection. */
+        char buf[1025];
+        size_t used = 0;
+        for (;;) {
+            /* Read more data */
+            ssize_t n = read(cfd, buf + used, sizeof(buf) - 1 - used);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;  /* client error, close */
+            }
+            if (n == 0) break;  /* EOF */
+            used += (size_t)n;
+            /* Process complete lines */
+            char *nl;
+            while ((nl = memchr(buf, '\n', used)) != NULL) {
+                size_t linelen = (size_t)(nl - buf) + 1;
+                if (linelen > 1025) break;  /* over 1024 bytes -> close */
+                /* Uppercase in place (including newline: no-op) */
+                for (size_t i = 0; i < linelen; i++)
+                    buf[i] = (char)toupper((unsigned char)buf[i]);
+                /* Write reply */
+                ssize_t w = write(cfd, buf, linelen);
+                if (w < 0) { /* handle partial? for simplicity, ignore */ }
+                /* Shift remaining data */
+                size_t remain = used - linelen;
+                memmove(buf, buf + linelen, remain);
+                used = remain;
+            }
+            /* Line over 1024 bytes without newline -> close */
+            if (used >= 1024 && memchr(buf, '\n', used) == NULL) {
+                break;
+            }
+        }
+        close(cfd);
+    }
 }
 
 int main(int argc, char **argv)
@@ -69,5 +106,6 @@ int main(int argc, char **argv)
     serve(lfd);
     return 0;
 }
+
 
 

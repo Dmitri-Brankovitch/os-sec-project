@@ -1,35 +1,64 @@
 #include <tunables/global>
+
 /home/mar0o/Projects/OS_Security/os-sec-project/confined_d {
   #include <abstractions/base>
-  # ---- Capabilities: deny everything ----
-  deny capability,
-  # ---- Network: only TCP inet stream, bind/accept on listening socket ----
+
+  # Only the two caps needed for setgroups/setgid/setuid at startup.
+  # NOTE: a blanket "deny capability," would override these (deny wins),
+  # so we deny the dangerous ones explicitly instead. Any capability not
+  # listed is denied by default in enforce mode.
+  capability setgid,
+  capability setuid,
+  deny capability sys_admin,
+  deny capability sys_ptrace,
+  deny capability net_raw,
+  deny capability net_admin,
+  deny capability net_bind_service,
+  deny capability dac_override,
+  deny capability dac_read_search,
+  deny capability sys_chroot,
+  deny capability sys_module,
+  deny capability chown,
+  deny capability fowner,
+  deny capability kill,
+
+  # ---- Network: only TCP inet stream ----
   network inet stream,
   deny network raw,
   deny network inet dgram,
   deny network unix stream,
   deny network unix dgram,
   deny network netlink,
+
   # ---- File access ----
-  # Allow reading own binary and libs (needed for dynamic linking at exec)
   /home/mar0o/Projects/OS_Security/os-sec-project/confined_d mr,
   /usr/lib/** mr,
+  /usr/lib64/** mr,
   /lib/** mr,
+  /lib64/** mr,
   /etc/ld.so.cache r,
   /etc/ld.so.preload r,
-  /proc/self/attr/current r,
-  /proc/self/status r,
-  # Allow stderr logging only
+  /etc/ld.so.conf r,
+  /etc/ld.so.conf.d/** r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /proc/*/attr/current r,
+  /proc/*/status r,
+
+  # stderr logging only
   /dev/null w,
   /dev/tty w,
-  # Explicitly deny sensitive paths
+
+  # Explicit denials
   deny /etc/shadow rwklm,
   deny /etc/passwd w,
-  deny /etc/passwd r,
-  deny /home/** rwklm,
   deny /root/** rwklm,
   deny /tmp/** rwklm,
   deny /var/** rwklm,
+  deny /home/mar0o/.ssh/** rwklm,
+  deny /home/mar0o/.gnupg/** rwklm,
+
   # ---- Execution: deny all ----
   deny /bin/** x,
   deny /usr/bin/** x,

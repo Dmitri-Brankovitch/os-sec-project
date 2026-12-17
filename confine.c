@@ -3,6 +3,7 @@
 #include <pwd.h>
 #include <unistd.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <seccomp.h>
 #include <fcntl.h>
 /* #include <sys/apparmor.h>  // AppArmor option: link with -lapparmor */
@@ -40,7 +41,7 @@ static void set_no_new_privs(void)
         die("prctl(PR_SET_NO_NEW_PRIVS)");
 }
 
-sstatic void install_seccomp(void)
+static void install_seccomp(void)
 {
     scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_KILL_PROCESS);
     if (!ctx) die("seccomp_init");
@@ -112,6 +113,8 @@ void confine(const struct confine_opts *o)
 {
     if (!o->no_privdrop) drop_privileges(o->user);
     set_no_new_privs();
-    if (!o->no_seccomp) install_seccomp();
+    /* MAC check must come BEFORE seccomp: it needs open()/read(),
+     * which the seccomp allowlist (correctly) does not permit. */
     if (!o->no_mac) enter_mac();
+    if (!o->no_seccomp) install_seccomp();
 }
