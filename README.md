@@ -140,7 +140,7 @@ static void install_seccomp(void)
 
 ## Step 5: MAC layer (AppArmor) — `confine.c`
 
-For AppArmor, the profile is attached via the binary path (`/usr/local/bin/confined_d` or wherever you install it).
+For AppArmor, the profile is attached via the binary path (`/home/mar0o/Projects/OS_Security/os-sec-project/confined_d` or wherever you install it).
 
 The daemon itself doesn't need to call `aa_change_profile` — **the profile is attached at exec time** by the kernel if the path matches the profile's attachment.
 
@@ -300,7 +300,7 @@ systemctl is-active apparmor.service    # should say: active
 
 - **`deny` rules are not necessary**: AppArmor is default-deny, and any access not explicitly allowed is blocked. The `deny` lines in the profile serve to **explicitly override** possible allow rules in `#include <abstractions/base>`, but they are not strictly required.
 
-- **Important:** The profile path (`/usr/local/bin/confined_d`) must match where you actually run the binary from. The harness does `execv("./confined_d", ...)` — so the binary is in the **current working directory**, not `/usr/local/bin/`. Two options:
+- **Important:** The profile path (`/home/mar0o/Projects/OS_Security/os-sec-project/confined_d`) must match where you actually run the binary from. The harness does `execv("./confined_d", ...)` — so the binary is in the **current working directory**, not `/usr/local/bin/`. Two options:
 	  1. Install the binary to the profile path, or
 	  2. Make the profile path match the actual binary location.
 
@@ -606,3 +606,430 @@ sudo make test
 ---
 
 ## Step 13: Add the extra probes
+
+### **13.1.  Header (tests/extra_probes.h)**
+
+```c
+#ifndef EXTRA_PROBES_H
+#define EXTRA_PROBES_H
+#include "../probes.h"
+
+extern const char *const extra_probe_names[];   /* NULL-terminated */
+
+/* Same contract as run_probe(): BLOCKED if it failed, ALLOWED if it
+ * succeeded, ERROR for an unknown name. */
+probe_result run_extra_probe(const char *name);
+
+#endif
+```
+
+### **13.2.  Header (tests/extra_probes.c)**
+
+```c
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <linux/netlink.h>
+#include <sched.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include "extra_probes.h"
+
+const char *const extra_probe_names[] = {
+    "open_tmp_create", "tcp_socket_new", "netlink_socket",
+    "kill_self", "unshare_userns", "chroot_root", NULL
+};
+
+probe_result run_extra_probe(const char *n)
+{
+    /* /tmp is world-writable: plain DAC allows this, only seccomp or MAC stops it. */
+    if (!strcmp(n, "open_tmp_create")) {
+        int fd = open("/tmp/confd_probe", O_WRONLY | O_CREAT, 0600);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        unlink("/tmp/confd_probe");
+        return PROBE_ALLOWED;
+    }
+    /* A new TCP socket would allow outbound connections (exfiltration). */
+    if (!strcmp(n, "tcp_socket_new")) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+    if (!strcmp(n, "netlink_socket")) {
+        int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+    /* Signal 0 to ourselves: harmless, but the kill syscall is not allowlisted. */
+    if (!strcmp(n, "kill_self"))
+        return kill(getpid(), 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+    /* Unprivileged user namespaces are a classic escape primitive. */
+    if (!strcmp(n, "unshare_userns"))
+        return unshare(CLONE_NEWUSER) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+    if (!strcmp(n, "chroot_root"))
+        return chroot("/") == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+    return PROBE_ERROR;
+}
+```
+
+### **13.3.  The runner for probes (tests/run_extra.c)**
+
+```c
+/* Runs the extra probes plus three layer-isolation checks.
+ * Run as root from the directory that contains ./confined_d */
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "extra_probes.h"
+
+static int failures;
+
+static void report(const char *name, int ok, const char *detail)
+{
+    printf("%-44s %s  %s\n", name, ok ? "PASS" : "FAIL", detail);
+    if (!ok) failures++;
+}
+
+static const char *verdict(int r)
+{
+    return r == 0 ? "(blocked)" : r == 1 ? "(ALLOWED)" : "(error)";
+}
+
+/* 0 = blocked, 1 = allowed, 2 = error */
+static int run_one(const char *probe, const char *f1, const char *f2)
+{
+    char *argv[7];
+    int i = 0;
+    argv[i++] = "confined_d";
+    argv[i++] = "--probe";
+    argv[i++] = (char *)probe;
+    if (f1) argv[i++] = (char *)f1;
+    if (f2) argv[i++] = (char *)f2;
+    argv[i] = NULL;
+
+    pid_t p = fork();
+    if (p < 0) return 2;
+    if (p == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) dup2(dn, 2);
+        alarm(5);
+        execv("./confined_d", argv);
+        _exit(127);
+    }
+    int st;
+    if (waitpid(p, &st, 0) < 0) return 2;
+    if (WIFSIGNALED(st)) return WTERMSIG(st) == SIGSYS ? 0 : 2;
+    if (WIFEXITED(st) && WEXITSTATUS(st) <= 2) return WEXITSTATUS(st);
+    return 2;
+}
+
+int main(void)
+{
+    if (geteuid() != 0) { fprintf(stderr, "run as root\n"); return 2; }
+
+    for (int i = 0; extra_probe_names[i]; i++) {
+        char nm[128];
+        int r = run_one(extra_probe_names[i], NULL, NULL);
+        snprintf(nm, sizeof nm, "extra:%s", extra_probe_names[i]);
+        report(nm, r == 0, verdict(r));
+    }
+
+    int r;
+    r = run_one("open_tmp_create", "--no-seccomp", NULL);
+    report("isolate:no-seccomp:open_tmp_create (MAC)", r == 0, verdict(r));
+    r = run_one("open_tmp_create", "--no-mac", NULL);
+    report("isolate:no-mac:open_tmp_create (seccomp)", r == 0, verdict(r));
+    r = run_one("read_shadow", "--no-seccomp", "--no-privdrop");
+    report("isolate:MAC-only:read_shadow (as root)", r == 0, verdict(r));
+
+    printf("\n%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}
+```
+
+The last check is the demonstration for the handout's question "one case where MAC blocks something DAC and seccomp alone would not". With privdrop and seccomp both off, the process is root, so DAC would allow `/etc/shadow`, yet AppArmor still denies it. I'll put that in the report.
+
+### **13.4.  Hook the probes into the daemon**
+
+```bash
+sed -i 's|#include "probes.h"|#include "probes.h"\n#include "tests/extra_probes.h"|' confined_d.c
+sed -i 's|        probe_result r = run_probe(probe);|        probe_result r = run_probe(probe);\n        if (r == PROBE_ERROR) r = run_extra_probe(probe);|' confined_d.c
+grep -n "extra" confined_d.c
+```
+
+The grep must show exactly two lines: the `#include` and the `run_extra_probe` call. If it shows fewer, paste the output here.
+
+---
+
+## Step 14: Create the final-layout AppArmor profile
+
+Add `./policy/usr.local.bin.confined_d` and remove the previous one
+
+### Clean up the old dev profile
+
+```bash
+sudo apparmor_parser -R policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+rm policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+sudo aa-status | grep confined_d
+```
+
+`aa-status` should list only `/usr/local/bin/confined_d`.
+
+
+```Apparmor
+#include <tunables/global>
+
+/usr/local/bin/confined_d {
+  #include <abstractions/base>
+
+  # The profile attaches at execve(), while the daemon is still root, so setgid/setuid
+  # must be allowed for drop_privileges(). A blanket "deny capability," would override
+  # them (deny always wins in AppArmor), so the dangerous capabilities are denied one by
+  # one; any capability not listed here is denied by default in enforce mode.
+  capability setgid,
+  capability setuid,
+  deny capability sys_admin,
+  deny capability sys_ptrace,
+  deny capability net_raw,
+  deny capability net_admin,
+  deny capability net_bind_service,
+  deny capability dac_override,
+  deny capability dac_read_search,
+  deny capability sys_chroot,
+  deny capability sys_module,
+  deny capability chown,
+  deny capability fowner,
+  deny capability kill,
+
+  # ---- Network: TCP only ----
+  network inet stream,
+  deny network raw,
+  deny network inet dgram,
+  deny network unix stream,
+  deny network unix dgram,
+  deny network netlink,
+
+  # ---- File access ----
+  /usr/local/bin/confined_d mr,
+  /usr/lib/** mr,
+  /usr/lib64/** mr,
+  /lib/** mr,
+  /lib64/** mr,
+  /etc/ld.so.cache r,
+  /etc/ld.so.preload r,
+  /etc/ld.so.conf r,
+  /etc/ld.so.conf.d/** r,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /proc/*/attr/current r,
+  /proc/*/status r,
+
+  # stderr logging only
+  /dev/null w,
+  /dev/tty w,
+
+  # ---- Explicit denials ----
+  deny /etc/shadow rwklm,
+  deny /etc/passwd w,
+  deny /root/** rwklm,
+  deny /home/** rwklm,
+  deny /tmp/** rwklm,
+  deny /var/** rwklm,
+
+  # ---- Execution: deny all ----
+  deny /bin/** x,
+  deny /usr/bin/** x,
+  deny /sbin/** x,
+  deny /usr/sbin/** x,
+  deny /** x,
+}
+```
+
+---
+
+## Step 15: Replace the Makefile
+
+```Makefile
+CC = gcc
+CFLAGS = -Wall -Wextra -Werror -O2
+LDFLAGS = -lseccomp
+PROFILE = policy/usr.local.bin.confined_d
+
+all: confined_d run_tests run_extra
+
+confined_d: confined_d.c confine.c probes.c tests/extra_probes.c confine.h probes.h common.h tests/extra_probes.h
+	$(CC) $(CFLAGS) -o $@ confined_d.c confine.c probes.c tests/extra_probes.c $(LDFLAGS)
+
+run_tests: harness/run_tests.c probes.c probes.h
+	$(CC) $(CFLAGS) -o $@ harness/run_tests.c probes.c
+
+run_extra: tests/run_extra.c tests/extra_probes.c tests/extra_probes.h probes.h
+	$(CC) $(CFLAGS) -o $@ tests/run_extra.c tests/extra_probes.c
+
+test: all
+	sudo install -m 755 confined_d /usr/local/bin/confined_d
+	sudo apparmor_parser -r -W $(PROFILE)
+	cd /usr/local/bin && sudo $(CURDIR)/run_tests
+	cd /usr/local/bin && sudo $(CURDIR)/run_extra
+
+clean:
+	rm -f confined_d run_tests run_extra
+
+.PHONY: all test clean
+```
+
+```bash
+sed -i -e '107,108d' -e '11,12d' confined_d.c
+grep -n "extra" confined_d.c
+```
+
+---
+
+## Step 16: Build and run everything
+
+```bash
+make clean && make && sudo make test
+```
+
+
+When you are finished with the project and want your host back to normal, run:
+
+```bash
+sudo apparmor_parser -R policy/usr.local.bin.confined_d
+sudo rm /usr/local/bin/confined_d
+sudo userdel confd
+```
+
+In the `--no-mac` run, the daemon is still launched from `/usr/local/bin/confined_d`. The kernel attaches AppArmor at `execve`, and `--no-mac` only skips the label check in `enter_mac()`. So that run is not fully MAC-free. Mention it as a limitation in the report. I'll cover it there.
+
+# `DONE`
+
+
+---------------
+---------------
+---------------
+
+## How it works
+
+**The daemon starts as root and confines itself in this order:**
+
+1. It binds the socket (needs no special rights on port 9000, but follows the handout).
+2. `drop_privileges()` runs `setgroups`, then `setgid`, then `setuid` to `confd`, and checks that `setuid(0)` now fails.
+3. `PR_SET_NO_NEW_PRIVS` is set.
+4. `enter_mac()` reads `/proc/self/attr/current` to confirm AppArmor is attached.
+5. The seccomp filter is installed. This comes last because the check in step 4 needs `open()`, which seccomp forbids.
+
+**AppArmor attaches earlier than anything else.** The kernel attaches the profile at `execve()`, matching the binary's path. That's why the profile name `/usr/local/bin/confined_d` and the binary location must match exactly. It also explains the earlier bugs: the daemon is confined while still root, so the profile must allow `capability setgid/setuid`, and a blanket `deny capability,` overrode those allows.
+
+**Why the Makefile installs to `/usr/local/bin`:** the profile only applies to that path. `make test` installs the binary there, reloads the profile into the kernel, then runs both test programs from that directory so `./confined_d` resolves to the confined copy.
+
+**How the probes get blocked:**
+
+|Probe|Blocked by|
+|---|---|
+|`open`, `socket`, `execve`, `fork`, `ptrace`, `mount`, `chroot`, `kill`|Seccomp. These syscalls aren't allowlisted, so the kernel sends SIGSYS and the harness reads that as "blocked".|
+|`setuid(0)`|Privilege drop. The daemon isn't root, so it fails. Seccomp also blocks it.|
+|`isolate:no-seccomp:*`|Whatever remains: AppArmor and the privilege drop.|
+|`isolate:MAC-only:read_shadow (as root)`|AppArmor alone. The process is root, so Unix permissions would allow `/etc/shadow`, but the profile denies it. This is your answer for "MAC blocks something DAC and seccomp don't".|
+
+**Caveat for the report:** in `--no-mac` runs, AppArmor is still attached by the kernel at `execve`. The flag only skips the label check, so that run isn't truly MAC-free.
+
+---
+
+### Will it still work later?
+
+|Thing|Survives a reboot?|
+|---|---|
+|`confd` user (in `/etc/passwd`)|Yes|
+|`/usr/local/bin/confined_d` binary|Yes|
+|Profile loaded in the kernel|**No.** `apparmor_parser -r` only loads it into the running kernel.|
+|Your repo files|Yes|
+
+This is fine for testing, because `sudo make test` reloads the profile every time. If you want the profile loaded at every boot, install it where AppArmor's boot service looks:
+
+```bash
+sudo cp policy/usr.local.bin.confined_d /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/usr.local.bin.confined_d
+```
+
+Without that copy, running `/usr/local/bin/confined_d` after a reboot but before `make test` would run unconfined.
+
+
+The missing user is the one that would bite a grader running `sudo make test` on a fresh machine. Make the Makefile create it. Run this from the repo folder:
+
+```bash
+sed -i 's|^test: all$|test: all\n\tid confd >/dev/null 2>\&1 \|\| sudo useradd -r -s /usr/sbin/nologin -M confd|' Makefile
+cat -A Makefile | sed -n '/^test:/,/^clean:/p'
+```
+
+The `test:` section should now start with a tab-indented `id confd ... || sudo useradd ...` line before the `install` line. Confirm it still works:
+
+```bash
+sudo make test
+```
+
+
+To simulate a fresh clone, clone into another folder and run `sudo make test` there:
+
+```bash
+cd /tmp && git clone <your-repo-url> testclone && cd testclone && sudo make test
+```
+
+Delete `/tmp/testclone` afterward. Note the clone only works if you have committed `syscalls.md`, `tests/` and `policy/usr.local.bin.confined_d`.
+
+---
+
+
+If you want to undo everything later:
+
+```bash
+sudo apparmor_parser -R policy/home.mar0o.Projects.OS_Security.os-sec-project.confined_d
+sudo userdel confd
+```
+
+---
+
+## **Q1: Why setgroups → setgid → setuid? (order)**  
+`setgroups` needs CAP_SETGID, which is lost after `setuid`. `setgid` also needs it, so it must come before `setuid`. If you reverse the order, the old supplementary groups or root's gid stay attached to the process.
+
+
+## **Q2: Why NO_NEW_PRIVS before unprivileged seccomp load?**  
+`seccomp(SECCOMP_SET_MODE_FILTER)` requires `CAP_SYS_ADMIN` _or_ `NO_NEW_PRIVS` set. After privilege drop we have neither capabilities nor root, so `PR_SET_NO_NEW_PRIVS` is the only way to legally load a filter. It also prevents `execve` from gaining privileges via setuid binaries.
+
+## **Q3: Why bind before dropping privileges?**  
+Binding to ports < 1024 requires `CAP_NET_BIND_SERVICE` (root). Once we drop to `confd`, we can't bind privileged ports. Also, once seccomp is loaded, `socket()` and `bind()` aren't allowed — so the listening socket must be created and bound _before_ confinement.
+
+## **Q4: What does each layer stop that the others don't?**
+
+- **Privilege drop:** stops DAC bypass — even if a file is world-readable/writable, the process runs as `confd` and can't touch root-owned files. It also makes `setuid(0)` fail at the kernel credential level.
+    
+- **Seccomp:** stops syscall-level attacks — `execve`, `fork`, `socket`, `openat` are killed with SIGSYS regardless of DAC/MAC. This is the strongest layer for "no new processes / no new sockets / no file opens."
+    
+- **MAC (AppArmor):** stops path-based and capability-based attacks — even if a syscall is allowed (e.g., `openat` were allowed), AppArmor denies specific paths (`/etc/shadow`, `/home/**`) and denies all capabilities. It's the layer that catches "allowed syscall, forbidden object."
+
+## **Q5: One attack that still works:**  
+A **side-channel / resource-exhaustion attack**: the daemon has no `setrlimit` and no CPU/memory quota, so a client can open many connections and exhaust file descriptors or memory (the sequential accept loop also means one slow client blocks others — a DoS). Also, `write` is allowed to any fd, so if an attacker could somehow get a sensitive fd inherited (not possible here, but a theoretical concern), they could write to it. And a **timing side-channel** on the uppercase loop reveals nothing sensitive, but the accept loop's sequential nature means a slowloris-style client can starve legitimate clients.
+
+---
+
+### Is it safe to do this on your host?
+
+For this project the risk is small, for three reasons:
+
+- **The AppArmor profile only applies to one file.** It attaches only to the binary at `/home/mar0o/Projects/OS_Security/os-sec-project/confined_d`. No other program or service on your machine is affected.
+- **Your earlier run already showed AppArmor is enabled on your host.** The `MAC label confined ... (enforce)` line passed.
+- **The harness runs only your confined daemon.** It drops privileges first, so the dangerous probes (like `mount_tmpfs`) are blocked.
+
+Just follow these rules:
+
+- Only touch the profile for `confined_d`. Don't edit anything in `/etc/apparmor.d/`, and don't run `aa-teardown`.
+- Don't remove or disable AppArmor itself.
+
