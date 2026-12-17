@@ -14,10 +14,9 @@ The harness (run_tests) tries to make the daemon do forbidden things (read /etc/
 
 ==(Note)== The daemon drops privileges to a dedicated user.
 
-![[confd user.png]]
+![](confd_user.png)
 
 ---
-
 ## Step 2: privilege drop — `confine.c`
 
 ```c
@@ -257,7 +256,7 @@ sudo aa-status | grep -i confined_d
 
 You must see it under **enforce mode** (not complain mode). Profiles default to enforce if not specified, but `aa-enforce` guarantees it.
 
-![[apparmor status.png]]
+![[apparmor_status.png]]
 
 ### Verify the AppArmor service is enabled/active
 
@@ -266,7 +265,7 @@ systemctl is-enabled apparmor.service   # should say: enabled
 systemctl is-active apparmor.service    # should say: active
 ```
 
-![[Actice check.png]]
+![](Actice_check.png)
 ### Key points
 
 - **Profiles are attached at `execve` time**: AppArmor profiles take effect when a program is executed, not when it is already running. So after loading the profile, you must **re-run** `confined_d` for it to be confined.
