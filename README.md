@@ -997,17 +997,16 @@ sudo userdel confd
 
 ---
 
-## **Q1: Why setgroups → setgid → setuid? (order)**  
+## 1. Why must the order be setgroups, setgid, setuid? What breaks otherwise?
 `setgroups` needs CAP_SETGID, which is lost after `setuid`. `setgid` also needs it, so it must come before `setuid`. If you reverse the order, the old supplementary groups or root's gid stay attached to the process.
 
+## 2. Why is NO_NEW_PRIVS required before an unprivileged seccomp load?
+An unprivileged process may only load a seccomp filter if `NO_NEW_PRIVS` is set. It also stops a later `execve` of a setuid binary from regaining privileges.
 
-## **Q2: Why NO_NEW_PRIVS before unprivileged seccomp load?**  
-`seccomp(SECCOMP_SET_MODE_FILTER)` requires `CAP_SYS_ADMIN` _or_ `NO_NEW_PRIVS` set. After privilege drop we have neither capabilities nor root, so `PR_SET_NO_NEW_PRIVS` is the only way to legally load a filter. It also prevents `execve` from gaining privileges via setuid binaries.
+## 3. Why bind the socket before dropping privileges? 
+Binding needs privilege for ports below 1024. After the drop it may fail, while an already-open fd keeps working.
 
-## **Q3: Why bind before dropping privileges?**  
-Binding to ports < 1024 requires `CAP_NET_BIND_SERVICE` (root). Once we drop to `confd`, we can't bind privileged ports. Also, once seccomp is loaded, `socket()` and `bind()` aren't allowed — so the listening socket must be created and bound _before_ confinement.
-
-## **Q4: What does each layer stop that the others don't?**
+## 4. What does each layer stop that the other two do not?
 
 - **Privilege drop:** stops DAC bypass — even if a file is world-readable/writable, the process runs as `confd` and can't touch root-owned files. It also makes `setuid(0)` fail at the kernel credential level.
     
@@ -1015,7 +1014,7 @@ Binding to ports < 1024 requires `CAP_NET_BIND_SERVICE` (root). Once we drop to 
     
 - **MAC (AppArmor):** stops path-based and capability-based attacks — even if a syscall is allowed (e.g., `openat` were allowed), AppArmor denies specific paths (`/etc/shadow`, `/home/**`) and denies all capabilities. It's the layer that catches "allowed syscall, forbidden object."
 
-## **Q5: One attack that still works:**  
+## 5. Name one attack that still works against your confined daemon
 A **side-channel / resource-exhaustion attack**: the daemon has no `setrlimit` and no CPU/memory quota, so a client can open many connections and exhaust file descriptors or memory (the sequential accept loop also means one slow client blocks others — a DoS). Also, `write` is allowed to any fd, so if an attacker could somehow get a sensitive fd inherited (not possible here, but a theoretical concern), they could write to it. And a **timing side-channel** on the uppercase loop reveals nothing sensitive, but the accept loop's sequential nature means a slowloris-style client can starve legitimate clients.
 
 ---
