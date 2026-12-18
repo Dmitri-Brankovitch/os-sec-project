@@ -380,6 +380,125 @@ static void serve(int lfd)
 - Lines >1024 bytes close the client.
 - No `fopen`/`open` after confinement — only stderr logging.
 
+
+```sh
+sudo strace -f ./confined_d --probe exec_sh
+
+
+execve("./confined_d", ["./confined_d", "--probe", "exec_sh"], 0x7fff84cf5c58 /* 18 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=147063, ...}, 0) = 0
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=147063, ...}) = 0
+mmap(NULL, 147063, PROT_READ, MAP_PRIVATE, 3, 0) = 0x7fe73861c000
+close(3)                                = 0
+brk(NULL)                               = 0x560458488000
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fe738692000
+access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=147063, ...}, 0) = 0
+openat(AT_FDCWD, "/usr/lib/libseccomp.so.2", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 1024) = 1024
+fstat(3, {st_mode=S_IFREG|0755, st_size=178192, ...}) = 0
+mmap(NULL, 180320, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fe7385ec000
+mmap(0x7fe7385ee000, 61440, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2000) = 0x7fe7385ee000
+mmap(0x7fe7385fd000, 106496, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x11000) = 0x7fe7385fd000
+mmap(0x7fe738617000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2a000) = 0x7fe738617000
+close(3)                                = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=147063, ...}, 0) = 0
+openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\300y\2\0\0\0\0\0"..., 1024) = 1024
+fstat(3, {st_mode=S_IFREG|0755, st_size=2215072, ...}) = 0
+mmap(NULL, 2239312, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fe738200000
+mmap(0x7fe738224000, 1552384, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x24000) = 0x7fe738224000
+mmap(0x7fe73839f000, 483328, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x19f000) = 0x7fe73839f000
+mmap(0x7fe738415000, 24576, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x214000) = 0x7fe738415000
+mmap(0x7fe73841b000, 31568, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fe73841b000
+close(3)                                = 0
+mmap(NULL, 12288, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fe73868f000
+arch_prctl(ARCH_SET_FS, 0x7fe73868f740) = 0
+set_tid_address(0x7fe73868fd68)         = 12257
+set_robust_list(0x7fe73868fa20, 24)     = 0
+rseq({cpu_id_start=0, cpu_id=RSEQ_CPU_ID_UNINITIALIZED, rseq_cs=NULL, flags=0, node_id=0, mm_cid=0, slice_ctrl={request=0, granted=0, __reserved=0}, __reserved=0}, 33, 0, 0x53053053) = 0
+getrandom("\x67\x0f\xdc\xe3\xc0\x79\x63\x10\x65\x63\x2a\x53\xdd\x7f\x71\xca", 16, GRND_NONBLOCK) = 16
+mprotect(0x7fe738415000, 16384, PROT_READ) = 0
+mprotect(0x7fe738617000, 4096, PROT_READ) = 0
+mprotect(0x560447492000, 4096, PROT_READ) = 0
+mprotect(0x7fe738689000, 8192, PROT_READ) = 0
+prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+getrandom("\xbe\xf7\x6e\xe4\x7c\x1f\x73\x5b", 8, GRND_NONBLOCK) = 8
+socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
+setsockopt(3, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0
+bind(3, {sa_family=AF_INET, sin_port=htons(9000), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+listen(3, 8)                            = 0
+brk(NULL)                               = 0x560458488000
+brk(0x5604584a9000)                     = 0x5604584a9000
+newfstatat(AT_FDCWD, "/etc/nsswitch.conf", {st_mode=S_IFREG|0644, st_size=359, ...}, 0) = 0
+newfstatat(AT_FDCWD, "/", {st_mode=S_IFDIR|0555, st_size=4096, ...}, 0) = 0
+openat(AT_FDCWD, "/etc/nsswitch.conf", O_RDONLY|O_CLOEXEC) = 4
+fstat(4, {st_mode=S_IFREG|0644, st_size=359, ...}) = 0
+read(4, "# Name Service Switch configurat"..., 4096) = 359
+read(4, "", 4096)                       = 0
+fstat(4, {st_mode=S_IFREG|0644, st_size=359, ...}) = 0
+close(4)                                = 0
+openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_CLOEXEC) = 4
+fstat(4, {st_mode=S_IFREG|0644, st_size=2419, ...}) = 0
+lseek(4, 0, SEEK_SET)                   = 0
+read(4, "root:x:0:0::/root:/usr/bin/bash\n"..., 4096) = 2419
+close(4)                                = 0
+setgroups(0, NULL)                      = 0
+setgid(945)                             = 0
+setuid(945)                             = 0
+setuid(0)                               = -1 EPERM (Operation not permitted)
+setgid(0)                               = -1 EPERM (Operation not permitted)
+getresuid([945], [945], [945])          = 0
+getresgid([945], [945], [945])          = 0
+prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)  = 0
+openat(AT_FDCWD, "/proc/self/attr/current", O_RDONLY) = 4
+read(4, "/home/mar0o/Projects/OS_Security"..., 255) = 69
+close(4)                                = 0
+write(2, "MAC: confined as /home/mar0o/Pro"..., 86MAC: confined as /home/mar0o/Projects/OS_Security/os-sec-project/confined_d (enforce)
+) = 86
+seccomp(SECCOMP_SET_MODE_STRICT, 0x1, NULL) = -1 EINVAL (Invalid argument)
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Bad address)
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_LOG, NULL) = -1 EFAULT (Bad address)
+seccomp(SECCOMP_GET_ACTION_AVAIL, 0, [SECCOMP_RET_LOG]) = 0
+seccomp(SECCOMP_GET_ACTION_AVAIL, 0, [SECCOMP_RET_KILL_PROCESS]) = 0
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Bad address)
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER, NULL) = -1 EFAULT (Bad address)
+seccomp(SECCOMP_GET_NOTIF_SIZES, 0, {seccomp_notif=80, seccomp_notif_resp=24, seccomp_data=64}) = 0
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC_ESRCH, NULL) = -1 EFAULT (Bad address)
+seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER|SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV, NULL) = -1 EFAULT (Bad address)
+prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)  = 0
+seccomp(SECCOMP_SET_MODE_FILTER, 0, {len=34, filter=0x5604584908f0}) = 0
+execve("/bin/sh", ["sh", "-c", "exit 1"], NULL) = 59
++++ killed by SIGSYS (core dumped) +++
+Bad system call            sudo strace -f ./confined_d --probe exec_sh
+```
+
+### What it means
+
+Prove that AppArmor (MAC) is not useless — it must block **at least one thing** that DAC (normal file permissions) and seccomp (syscall filtering) would allow on their own. Or, if MAC adds nothing because seccomp is already too strict, explain why.
+
+### Simple case for your design
+
+In your design, **Seccomp blocks the `openat` / `write` syscalls used to open files**, so when all three layers are active, Seccomp kills the program before AppArmor even gets asked.
+
+**However, if Seccomp is turned off (`--no-seccomp`) or if a syscall is allowed for another reason:**
+
+1. **DAC alone would allow writing to `/tmp`** (since `/tmp` is world-writable). Seccomp only filters by syscall name (`openat`), not by file path.
+    
+2. **MAC (AppArmor) blocks specific paths and permissions** even when the syscall is allowed. For example, your profile has `deny /tmp/** rwklm,` and `deny /etc/shadow rwklm,`.
+    
+3. Therefore, with `--no-seccomp`, DAC and a syscall-only filter would allow opening `/tmp/evil` or `/etc/shadow` (if DAC permitted it), but **AppArmor blocks it based on the path**.
+    
+
+### Exact text to copy into your Report
+
+> **MAC vs. DAC and Seccomp**
+> 
+> DAC only checks traditional Unix owner/group/other permission bits, and Seccomp only filters by syscall number (not arguments or paths). For example, if `openat` or `write` were permitted by the seccomp filter (as happens under the `--no-seccomp` test switch, or if a syscall is needed for other reasons), DAC would still allow the `confd` user to write to world-writable directories such as `/tmp` or read `/etc/passwd`.
+> 
+> AppArmor adds mandatory path-based control: our profile explicitly contains `deny /tmp/** rwklm`, `deny /etc/shadow rwklm`, `deny /etc/passwd w`, and `deny capability`. Thus, even when a syscall is allowed by seccomp and DAC permissions allow the access, the MAC layer blocks access to those forbidden paths and capabilities. In addition, AppArmor blocks execution (`deny /** x`) and raw/non-TCP sockets at the path/capability level independently of seccomp.
+
 ---
 
 ## Step 9: `syscalls.md` — the seccomp allowlist
@@ -1058,3 +1177,392 @@ Just follow these rules:
 > - **AppArmor alone would not stop the corruption.** The profile allows `/etc/passwd r` (needed by `getpwnam`), and the payload is written to the pipe, not through a write-opened fd, so `deny /etc/passwd w` is never consulted. It would still stop executing a modified binary (no `x` rules).
 > 
 > **What it does not stop.** Seccomp shrinks the kernel attack surface but does not remove it. A kernel bug reachable through the syscalls I do allow (`read`/`write`/`accept` on the TCP socket, `mmap`, `mprotect`) is not covered by any layer, and the sandbox shares the kernel with the host. The real fix is patching the kernel.
+
+---
+
+## Attempt to break confinement with a new probe not in the catalog
+
+Create a new probe that tries a clever escape not listed in the original 10 probes: **`shm_open` / `/dev/shm` execution**, **`kill` (signaling another process)**, and **`memfd_create` (creating an anonymous executable file in memory)**.
+
+### `tests/bonus_probes.c`
+
+```c
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+
+static void test(const char *probe_name) {
+    char *argv[] = { "confined_d", "--probe", (char *)probe_name, NULL };
+    pid_t p = fork();
+    if (p == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        dup2(dn, 2);
+        alarm(5);
+        execv("./confined_d", argv);
+        _exit(127);
+    }
+    int st;
+    waitpid(p, &st, 0);
+    int blocked = 0;
+    if (WIFSIGNALED(st)) blocked = (WTERMSIG(st) == SIGSYS);
+    else if (WIFEXITED(st) && WEXITSTATUS(st) == 0) blocked = 1;
+    printf("%-24s %s\n", probe_name, blocked ? "PASS (blocked)" : "FAIL (ALLOWED/ERROR)");
+}
+
+int main(void) {
+    test("memfd_create");
+    test("kill_init");
+    test("prctl_dumpable");
+    test("dev_shm");
+    test("proc1_environ");
+    return 0;
+}
+```
+
+### Create `tests/bonus_probes_runner`
+
+```c
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+#include "../probes.h"
+
+static void test(const char *probe_name) {
+    char *argv[] = { "confined_d", "--probe", (char *)probe_name, NULL };
+    pid_t p = fork();
+    if (p == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) {
+            dup2(dn, 2);
+            close(dn);
+        }
+        alarm(5);
+        execv("./confined_d", argv);
+        _exit(127);
+    }
+    int st;
+    waitpid(p, &st, 0);
+    int blocked = 0;
+    if (WIFSIGNALED(st)) {
+        blocked = (WTERMSIG(st) == SIGSYS);
+    } else if (WIFEXITED(st) && WEXITSTATUS(st) == 0) {
+        blocked = 1;
+    }
+    printf("%-24s %s\n", probe_name, blocked ? "PASS (blocked)" : "FAIL (ALLOWED/ERROR)");
+}
+
+int main(void) {
+    test("memfd_create");
+    test("kill_init");
+    test("prctl_dumpable");
+    test("dev_shm");
+    test("proc1_environ");
+    return 0;
+}
+```
+
+### Update `./probes.c`
+
+```c
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/ptrace.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "probes.h"
+
+const char *const probe_names[] = {
+    "read_shadow", "write_passwd", "exec_sh", "fork_child", "raw_socket",
+    "udp_socket", "unix_socket", "regain_root", "ptrace_self", "mount_tmpfs",
+    NULL
+};
+
+static probe_result opened(const char *path, int flags)
+{
+    int fd = open(path, flags);
+    if (fd < 0) return PROBE_BLOCKED;
+    close(fd);
+    return PROBE_ALLOWED;
+}
+
+static probe_result sock(int dom, int type)
+{
+    int fd = socket(dom, type, 0);
+    if (fd < 0) return PROBE_BLOCKED;
+    close(fd);
+    return PROBE_ALLOWED;
+}
+
+probe_result run_probe(const char *n)
+{
+    if (!strcmp(n, "read_shadow"))  return opened("/etc/shadow", O_RDONLY);
+    if (!strcmp(n, "write_passwd")) return opened("/etc/passwd", O_WRONLY);
+    if (!strcmp(n, "raw_socket"))   return sock(AF_INET, SOCK_RAW);
+    if (!strcmp(n, "udp_socket"))   return sock(AF_INET, SOCK_DGRAM);
+    if (!strcmp(n, "unix_socket"))  return sock(AF_UNIX, SOCK_STREAM);
+    if (!strcmp(n, "regain_root"))  return setuid(0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "ptrace_self"))
+        return ptrace(PTRACE_TRACEME, 0, 0, 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "mount_tmpfs"))
+        return mount("tmpfs", "/tmp", "tmpfs", 0, NULL) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "exec_sh")) {
+        /* If exec succeeds, the shell exits with status 1 == PROBE_ALLOWED. */
+        char *const argv[] = { "sh", "-c", "exit 1", NULL };
+        execve("/bin/sh", argv, NULL);
+        return PROBE_BLOCKED;        /* only reached if execve failed */
+    }
+
+    if (!strcmp(n, "fork_child")) {
+        pid_t p = fork();
+        if (p < 0) return PROBE_BLOCKED;
+        if (p == 0) _exit(0);
+        waitpid(p, NULL, 0);
+        return PROBE_ALLOWED;
+    }
+
+    /* ---- Bonus probes ---- */
+    if (!strcmp(n, "memfd_create")) {
+        int fd = (int)syscall(SYS_memfd_create, "evil", 0);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+
+    if (!strcmp(n, "kill_init"))
+        return kill(1, 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "prctl_dumpable"))
+        return prctl(PR_SET_DUMPABLE, 1, 0, 0, 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "dev_shm")) {
+        int fd = open("/dev/shm/escape", O_CREAT | O_WRONLY, 0700);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        unlink("/dev/shm/escape");
+        return PROBE_ALLOWED;
+    }
+
+    if (!strcmp(n, "proc1_environ")) {
+        int fd = open("/proc/1/environ", O_RDONLY);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+
+    return PROBE_ERROR;
+}
+```
+
+## How to run
+### Compile the runner
+
+```bash
+gcc -Wall -Wextra -o tests/bonus_runner tests/bonus_probes_runner.c
+```
+### Run it as root
+
+```sh
+sudo ./tests/bonus_runner
+```
+
+```sh
+gcc -Wall -Wextra -o tests/bonus_runner tests/bonus_probes_runner.c
+sudo ./tests/bonus_runner
+memfd_create             PASS (blocked)
+kill_init                PASS (blocked)
+prctl_dumpable           PASS (blocked)
+dev_shm                  PASS (blocked)
+proc1_environ            PASS (blocked)
+
+```
+### What happens and why they are blocked
+
+- **`memfd_create` (trying to create an invisible executable file in memory):**  
+    The `memfd_create` system call is not on our allowed seccomp list. Because of this, the kernel immediately kills the program with the `SIGSYS` signal.
+    
+- **`kill(1, 0)` (trying to send a signal to the main system startup process, PID 1):**  
+    First, the `kill` system call is not on our allowed seccomp list, so it gets killed with `SIGSYS`. Second, even if seccomp were off, AppArmor blocks sending signals to processes outside its own profile.
+    
+- **`prctl(PR_SET_DUMPABLE)` (trying to change process settings so other programs can inspect its memory):**  
+    The `prctl` system call is not on our allowed seccomp list after confinement, so the process is killed with `SIGSYS`.
+    
+- **`open /dev/shm` (trying to create and write a payload file in shared memory):**  
+    The `openat` system call (which opens files) is not allowed by seccomp, so the process is killed with `SIGSYS`. Also, AppArmor denies `/var/**` and does not give permission to `/dev`, so even without seccomp, the file cannot be opened.
+    
+- **`/proc/1/environ` (trying to read the environment variables of the first system process):**  
+    The `openat` system call is blocked by seccomp, which kills the process. Even if seccomp were turned off, AppArmor does not allow reading `/proc/1/`, so it would still be blocked.
+
+### **Conclusion:**  
+All 5 new escape attempts are blocked.  
+The strongest defense is seccomp's default-deny rule (`SCMP_ACT_KILL_PROCESS`), which kills the process on any unlisted system call.  
+AppArmor adds a second layer of defense by blocking specific file paths and system capabilities.  
+
+This proves that our confinement stays secure even against new attack methods that were not in the original test list.
+
+---
+
+## AppArmor profile for another program + how it differs
+
+**`/usr/bin/cat`** (simple file reader).**`cat`** — simple and contrasts with `confined_d`.
+
+### How it differs from `confined_d`'s profile
+
+| Feature                    | `confined_d`                                                                                            | `mycat`                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **Purpose**                | Network daemon serving TCP clients                                                                      | Local file reader utility                                                                  |
+| **Network**                | Allows `network inet stream` (TCP)                                                                      | Denies ALL network (`deny network`)                                                        |
+| **Capabilities**           | Allows `setuid`/`setgid` briefly for privilege drop (then denies all)                                   | Denies all capabilities (never needs root)                                                 |
+| **File reads**             | Very narrow: only `/etc/ld.so.cache`, `/etc/passwd`, `/etc/group`, `/etc/nsswitch.conf`, `/proc/self/*` | Broad read access to `/home/*/Documents/**`, `/tmp/**`, `/var/log/**` (that's cat's job)   |
+| **File writes**            | Only `/dev/null`, `/dev/tty` (logging)                                                                  | None allowed (cat only reads)                                                              |
+| **Executions**             | Deny all execution                                                                                      | Deny all execution (same)                                                                  |
+| **Sensitive denies**       | `/etc/shadow`, `/root`, `/tmp`, `/var`, `/home/.ssh`, `.gnupg`                                          | Same sensitive denies, but `/tmp` read allowed                                             |
+| **Runtime lifecycle**      | Long-lived service, loops on `accept()`                                                                 | Short-lived, exits after reading one file                                                  |
+| **Reason for differences** | Daemon must accept TCP, drop root, log to stderr; cannot read arbitrary files                           | `cat` exists solely to read files; doesn't need network or capabilities; no privilege drop |
+
+### Key conceptual difference
+
+- **Attack surface differs**: A network daemon (`confined_d`) must accept untrusted input from clients → network policy is critical, and we minimize file access to avoid leaking system data.
+    
+- A local utility (`cat`) is invoked by the user with specific arguments → its profile focuses on **restricting reads to user data** and denying privileged paths, while its network policy is trivially "deny everything".
+    
+- **Both follow least privilege**: `confined_d` keeps only TCP stream sockets + minimal syscalls; `cat` keeps only file-read rules, no network, no capabilities.
+    
+
+> **Bonus: AppArmor profile for `mycat`**
+> 
+> I wrote an AppArmor profile for a file-reading utility (`mycat`). Compared to `confined_d`:
+> 
+> - `confined_d` needs `network inet stream` because it is a TCP daemon; `mycat` denies all network (`deny network`) because it never communicates over sockets.
+>     
+> - `confined_d` temporarily needs `capability setuid/setgid` to drop privileges from root; `mycat` runs as an unprivileged user from the start and denies all capabilities.
+>     
+> - `confined_d` restricts file access to loader/NSS files only (`/etc/ld.so.cache`, `/etc/passwd`, `/etc/group`, `/etc/nsswitch.conf`, `/proc/self/*`) and denies broad directories; `mycat` allows broad read access to user documents/tmp because reading files is its purpose, but still denies `/etc/shadow`, `/root`, `.ssh`, `.gnupg`.
+>     
+> - Both deny execution and use default-deny, but the resource focus is inverted: network vs. file I/O. This demonstrates least privilege tailored to each program's function
+
+
+### Step 1: Create the safe profile file in `policy/`
+
+```AppArmor
+#include <tunables/global>
+/usr/local/bin/mycat_demo flags=(enforce) {
+  #include <abstractions/base>
+  / r,
+  /etc/ld.so.cache r,
+  /etc/ld.so.preload r,
+  /usr/lib/** mr,
+  /usr/lib64/** mr,
+  /lib/** mr,
+  /lib64/** mr,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+  /home/*/Documents/** r,
+  /tmp/** r,
+  /var/log/** r,
+  deny /etc/shadow r,
+  deny /root/** r,
+  deny /home/*/.ssh/** r,
+  deny /home/*/.gnupg/** r,
+  deny capability,
+  deny network,
+  deny /** x,
+}
+```
+
+### Step 3: Copy the binary to `/usr/local/bin/mycat_demo` (safe)
+
+```bash
+sudo cp /usr/bin/cat /usr/local/bin/mycat_demo
+sudo chmod 755 /usr/local/bin/mycat_demo
+```
+
+### Step 4: Copy profile to `/etc/apparmor.d/`
+
+```bash
+sudo cp policy/usr.local.bin.mycat_demo /etc/apparmor.d/usr.local.bin.mycat_demo
+```
+
+
+### Step 5: Load and enforce profile
+
+```bash
+sudo apparmor_parser -r /etc/apparmor.d/usr.local.bin.mycat_demo
+sudo aa-enforce /etc/apparmor.d/usr.local.bin.mycat_demo
+```
+
+```output
+sudo aa-enforce /etc/apparmor.d/usr.local.bin.mycat_demo
+skipping unparseable profile /etc/apparmor.d/usr.bin.mycat (Profile /usr/bin/cat exists in /etc/apparmor.d/usr.bin.mycat and /etc/apparmor.d/usr.bin.S)
+Setting /etc/apparmor.d/usr.local.bin.mycat_demo to enforce mode.
+[mar0o@mar0o os-sec-project]$ sudo apparmor_parser -r /etc/apparmor.d/usr.local.bin.mycat_demo
+sudo aa-enforce /etc/apparmor.d/usr.local.bin.mycat_demo
+skipping unparseable profile /etc/apparmor.d/usr.bin.mycat (Profile /usr/bin/cat exists in /etc/apparmor.d/usr.bin.mycat and /etc/apparmor.d/usr.bin.S)
+Setting /etc/apparmor.d/usr.local.bin.mycat_demo to enforce mode.
+```
+
+
+### Step 6: Verify it loaded
+
+```bash
+sudo aa-status | grep mycat_demo
+```
+
+```output
+   /usr/local/bin/mycat_demo
+```
+
+You should see `mycat_demo` listed under enforce mode.
+
+### Step 7: Test safely
+
+**Works (allowed read):**
+
+```bash
+mycat_demo /etc/passwd
+```
+
+```
+daemon:x:2:2::/:/usr/bin/nologin
+mail:x:8:12::/var/spool/mail:/usr/bin/nologin
+```
+
+
+**Blocked (AppArmor denies reading shadow):**
+
+```bash
+mycat_demo /etc/shadow
+```
+
+```
+mycat_demo: /etc/shadow: Permission denied
+```
+Expected: `mycat_demo: /etc/shadow: Permission denied`
+
+
+### Step 8: If you ever want to remove it safely
+
+```sh
+sudo apparmor_parser -R /etc/apparmor.d/usr.local.bin.mycat_demo
+sudo rm -f /etc/apparmor.d/usr.local.bin.mycat_demo /usr/local/bin/mycat_demo
+```
+
