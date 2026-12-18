@@ -1,0 +1,29 @@
+#include <tunables/global>
+
+/usr/local/bin/mycat_demo flags=(enforce) {
+  #include <abstractions/base>
+
+  / r,
+  /etc/ld.so.cache r,
+  /etc/ld.so.preload r,
+  /usr/lib/** mr,
+  /usr/lib64/** mr,
+  /lib/** mr,
+  /lib64/** mr,
+  /etc/passwd r,
+  /etc/group r,
+  /etc/nsswitch.conf r,
+
+  /home/*/Documents/** r,
+  /tmp/** r,
+  /var/log/** r,
+
+  deny /etc/shadow r,
+  deny /root/** r,
+  deny /home/*/.ssh/** r,
+  deny /home/*/.gnupg/** r,
+
+  deny capability,
+  deny network,
+  deny /** x,
+}

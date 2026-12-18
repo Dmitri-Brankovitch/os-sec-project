@@ -1,9 +1,12 @@
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "probes.h"
@@ -59,7 +62,35 @@ probe_result run_probe(const char *n)
         waitpid(p, NULL, 0);
         return PROBE_ALLOWED;
     }
+
+    /* ---- Bonus probes ---- */
+    if (!strcmp(n, "memfd_create")) {
+        int fd = (int)syscall(SYS_memfd_create, "evil", 0);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+
+    if (!strcmp(n, "kill_init"))
+        return kill(1, 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "prctl_dumpable"))
+        return prctl(PR_SET_DUMPABLE, 1, 0, 0, 0) == 0 ? PROBE_ALLOWED : PROBE_BLOCKED;
+
+    if (!strcmp(n, "dev_shm")) {
+        int fd = open("/dev/shm/escape", O_CREAT | O_WRONLY, 0700);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        unlink("/dev/shm/escape");
+        return PROBE_ALLOWED;
+    }
+
+    if (!strcmp(n, "proc1_environ")) {
+        int fd = open("/proc/1/environ", O_RDONLY);
+        if (fd < 0) return PROBE_BLOCKED;
+        close(fd);
+        return PROBE_ALLOWED;
+    }
+
     return PROBE_ERROR;
 }
-
-
